@@ -6,10 +6,11 @@ import { along } from './maps.js';
 
 export const ROLE_COLOR = { guard: '#3f6f97', fire: '#b9603a', field: '#2f8a83', mend: '#5f9550', power: '#b98a22' };
 const LOOK = {
-  light: { bg: '#dfe6eb', floor: '#d3dce2', road: '#a9b8c3', deck: '#f3f7f9', side: '#c3cfd7', sky: '#ffffff', ground: '#a9bac6', sun: 2.1, amb: 1.5, foe: '#1a1522', rim: '#6d61ad', arrow: '#4b5a66', ink: '#1c2329' },
-  dark: { bg: '#161b20', floor: '#1b2127', road: '#34404a', deck: '#5d6c78', side: '#414d57', sky: '#dfe9f2', ground: '#28323b', sun: 1.7, amb: 1.15, foe: '#0b0910', rim: '#9a8ee0', arrow: '#9fb0bd', ink: '#eef3f6' },
+  light: { bg: '#dfe6eb', floor: '#d3dce2', road: '#a9b8c3', deck: '#f3f7f9', side: '#b9c6cf', lip: '#90a2af', sky: '#ffffff', ground: '#a9bac6', sun: 2.1, amb: 1.5, foe: '#1a1522', rim: '#6d61ad', arrow: '#4b5a66', sly: '#6d4fd0', ink: '#1c2329' },
+  dark: { bg: '#161b20', floor: '#1b2127', road: '#34404a', deck: '#5d6c78', side: '#434f59', lip: '#2b353d', sky: '#dfe9f2', ground: '#28323b', sun: 1.7, amb: 1.15, foe: '#0b0910', rim: '#9a8ee0', arrow: '#9fb0bd', sly: '#b7a5ff', ink: '#eef3f6' },
 };
-const AMBER = '#e0a12e', TOP = { road: 0.12, deck: 0.46, rift: 0.06, core: 0.2 };
+const AMBER = '#e0a12e', TOP = { road: 0.12, deck: 0.85, rift: 0.06, core: 0.2 };
+const PITCH = 1.08, BEHIND = 6;      // BEHIND：只画被别的东西挡住的那部分，高台后面的人和影子靠它透出来
 const HEX = 0.545, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function hexShape(r) {
@@ -52,7 +53,7 @@ export class View {
     this.scene.add(this.sun);
     this.board = new T.Group(); this.actors = new T.Group(); this.fxg = new T.Group(); this.scene.add(this.board, this.actors, this.fxg);
     this.units = new Map(); this.foes = new Map(); this.cards = new Map(); this.time = 0; this.dying = [];
-    this.yaw = 0; this.pitch = 0.86; this.zoom = 1; this.pan = new T.Vector3(); this.base = 14;
+    this.yaw = 0; this.pitch = PITCH; this.zoom = 1; this.pan = new T.Vector3(); this.base = 14;
     this.geo = {
       ped: prism(0.37, 0.07), card: new T.PlaneGeometry(0.64, 0.8), bar: new T.PlaneGeometry(1, 1), beam: new T.BoxGeometry(1, 1, 1), ring: new T.RingGeometry(0.86, 1, 40), plate: plate(HEX * 0.98), edge: (() => { const g = new T.RingGeometry(HEX * 0.84, HEX * 1.0, 6); g.rotateX(-Math.PI / 2); g.rotateY(Math.PI / 6); return g; })(),
     };
@@ -78,7 +79,9 @@ export class View {
     const xs = [], ys = [];
     for (const t of field.tiles.values()) { const [x, y] = center(t.cell); xs.push(x); ys.push(y); }
     this.mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-    this.size = [Math.max(...xs) - Math.min(...xs) + 1.6, Math.max(...ys) - Math.min(...ys) + 2.2];
+    // 镜头要装得下的点：每格的左右和底边，加上站在上面的人的头顶
+    this.edges = [...field.tiles.values()].flatMap(t => { const [x, z] = this.xz(t.cell), y = TOP[t.kind]; return [[x - 0.6, y, z], [x + 0.6, y, z], [x, -0.1, z + 0.62], [x, y + (t.kind === 'core' ? 1.1 : 0.95), z]]; });
+    { const [x, z] = this.xz(field.core); this.edges.push([x - 1.5, 0, z + 1.1], [x + 1.5, 0, z + 1.1]); }
     const L = this.look, mat = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: 0.82, metalness: 0.04, ...o });
     const floor = new T.Mesh(new T.PlaneGeometry(240, 240), mat(L.floor, { roughness: 1 })); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.16; floor.receiveShadow = true; this.board.add(floor);
     this.hit = [];
@@ -88,16 +91,36 @@ export class View {
       list.forEach((t, i) => { const [x, z] = this.xz(t.cell); im.setMatrixAt(i, this.m.makeTranslation(x, -0.12, z)); });
       im.castShadow = im.receiveShadow = true; im.userData.cells = list.map(t => t.cell); this.board.add(im); this.hit.push(im);
     }
+    const decks = [...field.tiles.values()].filter(t => t.kind === 'deck'), lip = new T.InstancedMesh(prism(HEX + 0.012, 0.09), mat(L.lip), decks.length);
+    decks.forEach((t, i) => { const [x, z] = this.xz(t.cell); lip.setMatrixAt(i, this.m.makeTranslation(x, TOP.deck - 0.2, z)); }); lip.receiveShadow = true; this.board.add(lip);
     for (const t of field.tiles.values()) if (t.kind === 'rift') this.board.add(this.rift(t.cell));
     this.board.add(this.core(field.core));
-    // 路上的小箭头，看得出往哪走
-    this.arrows = field.lanes.map(lane => {
-      const n = lane.length - 2, g = new T.ConeGeometry(0.1, 0.2, 3); g.rotateX(Math.PI / 2); g.scale(1, 0.12, 1);
-      const im = new T.InstancedMesh(g, new T.MeshBasicMaterial({ color: L.arrow, transparent: true, opacity: 0.55, depthWrite: false }), n); im.instanceMatrix.setUsage(T.DynamicDrawUsage); im.frustumCulled = false; this.board.add(im);
-      return { lane, im, n };
-    });
+    // 路上的小箭头，看得出往哪走。另外备一串给会绕路的
+    const cone = k => { const g = new T.ConeGeometry(0.1 * k, 0.2 * k, 3); g.rotateX(Math.PI / 2); g.scale(1, 0.12, 1); return g; };
+    const flock = (n, k, opacity) => { const im = new T.InstancedMesh(cone(k), new T.MeshBasicMaterial({ color: '#fff', transparent: true, opacity, depthWrite: false }), n); im.instanceMatrix.setUsage(T.DynamicDrawUsage); im.frustumCulled = false; this.board.add(im); return im; };
+    this.arrows = field.lanes.map(lane => ({ lane, n: lane.length - 2, im: flock(lane.length - 2, 1, 0.6) }));
+    this.detour = flock(160, 1.45, 0.95); this.flows = null;
+    this.veiled = flock(160, 1.45, 0.4); this.veiled.instanceMatrix = this.detour.instanceMatrix; this.veiled.material.depthFunc = BEHIND; this.veiled.renderOrder = 3;      // 高台挡住的那几个也透出来
     this.marks = new T.Group(); this.board.add(this.marks);
     this.fit();
+  }
+  // flows 来自 maps.js 的 flowOf：一排影子撞上人以后，后面的箭头变淡；会绕路的另走一串紫箭头
+  setFlow(flows) { this.flows = flows; }
+  drawFlow(on) {
+    if (!this.arrows) return;
+    const shift = still ? 0.5 : this.time * 0.7 % 1, up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), s = new T.Vector3(1, 1, 1), at = new T.Vector3();
+    const full = new T.Color(this.look.arrow), faint = full.clone().lerp(new T.Color(this.look.road), 0.8), sly = new T.Color(this.look.sly);
+    const put = (im, i, cells, d, color, lift) => { const a = along(cells, d), b = along(cells, d + 0.1); q.setFromAxisAngle(up, Math.atan2(b[0] - a[0], b[1] - a[1])); im.setMatrixAt(i, this.m.compose(at.set(a[0] - this.mid[0], TOP.road + lift, a[1] - this.mid[1]), q, s)); im.setColorAt(i, color); };
+    this.arrows.forEach(({ lane, im, n }, k) => {
+      im.visible = on; if (!on) return;
+      const stop = this.flows?.[k]?.stop ?? -1;
+      for (let i = 0; i < n; i++) { const d = i + 0.6 + shift; put(im, i, lane, d, stop >= 0 && d > stop - 0.5 ? faint : full, 0.02); }
+      im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+    });
+    let n = 0; const ways = on ? (this.flows ?? []).map(f => f.way).filter(Boolean) : [];
+    for (const way of ways) for (let i = 0; i < way.length - 1 && n < 160; i++) put(this.detour, n++, way, i + shift, sly, 0.035);
+    for (const im of [this.detour, this.veiled]) { im.count = n; im.visible = n > 0; } this.veiled.instanceColor = this.detour.instanceColor;
+    if (n) { this.detour.instanceMatrix.needsUpdate = true; this.detour.instanceColor.needsUpdate = true; }
   }
   xz(cell) { const [x, y] = center(cell); return [x - this.mid[0], y - this.mid[1]]; }
   top(cell) { return TOP[this.field.tiles.get(key(cell))?.kind ?? 'road']; }
@@ -123,10 +146,10 @@ export class View {
   // 高亮：spots 能站的格子，range 射程，hover 拖到哪
   mark({ spots = [], range = [], hover = null } = {}) {
     this.marks.clear();
-    const add = (cell, geo, color, opacity, lift) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })), [x, z] = this.xz(cell); m.position.set(x, this.top(cell) + lift, z); this.marks.add(m); };
+    const add = (cell, geo, color, opacity, lift, through = false) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: !through })), [x, z] = this.xz(cell); m.position.set(x, this.top(cell) + lift, z); this.marks.add(m); };
     for (const c of range) add(c, this.geo.plate, AMBER, 0.24, 0.006);
-    for (const c of spots) add(c, this.geo.edge, AMBER, 0.95, 0.01);
-    if (hover) add(hover, this.geo.plate, AMBER, 0.55, 0.014);
+    for (const c of spots) add(c, this.geo.edge, AMBER, 0.95, 0.01, true);
+    if (hover) add(hover, this.geo.plate, AMBER, 0.55, 0.014, true);
   }
 
   // ── 人 ──
@@ -138,17 +161,18 @@ export class View {
     }
     return [id, this.cards.get(id)];
   }
-  dress(o, c) { o.card.material.map = c.map; o.card.material.needsUpdate = true; if (c.art) { const h = 1.35; o.card.scale.set(h * c.ratio / 0.64, h / 0.8, 1); o.bars.position.y = h + 0.1; } }
+  dress(o, c) { for (const m of [o.card, o.ghost]) { m.material.map = c.map; m.material.needsUpdate = true; } if (c.art) { const h = 1.35; o.card.scale.set(h * c.ratio / 0.64, h / 0.8, 1); o.bars.position.y = h + 0.1; } }
   makeUnit(p) {
     const g = new T.Group(), col = ROLE_COLOR[p.cls.role], [cardId, c] = this.card(p);
     const ped = new T.Mesh(this.geo.ped, new T.MeshStandardMaterial({ color: col, roughness: 0.55 })); ped.castShadow = ped.receiveShadow = true; g.add(ped);
     const glow = new T.Mesh(this.geo.ring, new T.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false })); glow.scale.setScalar(0.5); glow.position.y = 0.09; g.add(glow);
     const stand = new T.Group(); stand.position.y = 0.07; g.add(stand);
     const card = new T.Mesh(this.geo.card, new T.MeshBasicMaterial({ map: c.map, transparent: true, alphaTest: 0.35, side: T.DoubleSide })); card.castShadow = true; stand.add(card);
+    const ghost = new T.Mesh(this.geo.card, new T.MeshBasicMaterial({ map: c.map, transparent: true, opacity: 0.5, alphaTest: 0.2, side: T.DoubleSide, depthFunc: BEHIND, depthWrite: false })); ghost.renderOrder = 5; card.add(ghost);
     const bars = new T.Group(); bars.position.set(0, 0.92, 0.01); stand.add(bars);
     const bar = (y, h, color) => { const m = new T.Mesh(this.geo.bar, new T.MeshBasicMaterial({ color, depthTest: false, transparent: true })); m.position.y = y; m.scale.set(0.6, h, 1); m.renderOrder = 6; bars.add(m); return m; };
     bar(0, 0.062, '#1c2329'); const hp = bar(0, 0.042, '#6fb35c'); hp.renderOrder = 7; bar(-0.06, 0.044, '#1c2329'); const mp = bar(-0.06, 0.026, AMBER); mp.renderOrder = 7;
-    const o = Object.assign(g, { ped, glow, stand, card, bars, hp, mp, cardId, fall: 0, pop: 0 });
+    const o = Object.assign(g, { ped, glow, stand, card, ghost, bars, hp, mp, cardId, fall: 0, pop: 0 });
     this.dress(o, c); this.actors.add(g); return o;
   }
   // list: [{ person, cell, hp 0-1, charge 0-1, active, down, lift }]
@@ -162,7 +186,7 @@ export class View {
       if (fresh) { o.position.set(x, y + 0.5, z); }
       const k = Math.min(1, dt * 14); o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
       o.fall += ((u.down ? 1 : 0) - o.fall) * Math.min(1, dt * 7);
-      o.card.material.opacity = 1 - o.fall * 0.62; o.bars.visible = !u.down && u.bars !== false;
+      o.card.material.opacity = 1 - o.fall * 0.62; o.ghost.visible = o.fall < 0.3; o.bars.visible = !u.down && u.bars !== false;
       o.stand.rotation.set(-this.lean() - o.fall * 1.1, this.yaw, 0, 'YXZ');
       const w = 0.57; for (const [m, v] of [[o.hp, u.hp], [o.mp, u.charge]]) { const s = Math.max(0.001, Math.min(1, v)) * w; m.scale.x = s; m.position.x = (s - w) / 2; }
       o.hp.material.color.set(u.hp > 0.5 ? '#6fb35c' : u.hp > 0.25 ? '#d9a13a' : '#cc5a45');
@@ -176,7 +200,7 @@ export class View {
   // ── 影子 ──
   makeFoe(f) {
     const g = new T.Group(), L = this.look, skin = () => new T.MeshStandardMaterial({ color: L.foe, roughness: 0.38, metalness: 0.15 });
-    const add = (geo, s = 1.1, m = skin()) => { const a = new T.Mesh(geo, m); a.castShadow = true; const r = new T.Mesh(geo, new T.MeshBasicMaterial({ color: L.rim, side: T.BackSide })); r.scale.setScalar(this.dark ? 1 + (s - 1) * 1.9 : s); a.add(r); g.add(a); return a; };
+    const add = (geo, s = 1.1, m = skin()) => { const a = new T.Mesh(geo, m); a.castShadow = true; const r = new T.Mesh(geo, new T.MeshBasicMaterial({ color: L.rim, side: T.BackSide })); r.scale.setScalar(this.dark ? 1 + (s - 1) * 1.9 : s); a.add(r); const x = new T.Mesh(geo, new T.MeshBasicMaterial({ color: L.rim, transparent: true, opacity: 0.5, depthFunc: BEHIND, depthWrite: false })); x.renderOrder = 4; a.add(x); g.add(a); return a; };
     const k = f.kind; let y = 0.24;
     if (k === 'shade') g.body = add(new T.IcosahedronGeometry(0.2, 1), 1.13);
     if (k === 'swift') { const c = new T.ConeGeometry(0.13, 0.46, 5); c.rotateX(Math.PI / 2); g.body = add(c, 1.16); y = 0.2; }
@@ -243,12 +267,12 @@ export class View {
   // ── 镜头 ──
   fit() {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1; this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
-    const saved = [this.yaw, this.pitch, this.zoom]; this.yaw = 0; this.pitch = 0.86; this.zoom = 1;
+    const saved = [this.yaw, this.pitch, this.zoom]; this.yaw = 0; this.pitch = PITCH; this.zoom = 1;
     let lo = 5, hi = 40;
     for (let i = 0; i < 22; i++) {
       this.base = (lo + hi) / 2; this.aim();
       let ok = true;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, 1.1]) { const p = this.v.set(sx * this.size[0] / 2, y, sz * this.size[1] / 2).project(this.cam); if (Math.abs(p.x) > 0.97 || Math.abs(p.y) > 0.95) ok = false; }
+      for (const [x, y, z] of this.edges) { const p = this.v.set(x, y, z).project(this.cam); if (Math.abs(p.x) > 0.96 || p.y > 0.93 || p.y < -0.88) { ok = false; break; } }
       if (ok) hi = this.base; else lo = this.base;
     }
     this.base = hi; [this.yaw, this.pitch, this.zoom] = saved; this.aim();
@@ -257,7 +281,7 @@ export class View {
     const d = this.base * this.zoom, c = Math.cos(this.pitch) * d;
     this.cam.position.set(this.pan.x + Math.sin(this.yaw) * c, Math.sin(this.pitch) * d, this.pan.z + Math.cos(this.yaw) * c + 0.25); this.cam.lookAt(this.pan.x, 0, this.pan.z + 0.25); this.cam.updateMatrixWorld();
   }
-  home() { this.yaw = 0; this.pitch = 0.86; this.zoom = 1; this.pan.set(0, 0, 0); }
+  home() { this.yaw = 0; this.pitch = PITCH; this.zoom = 1; this.pan.set(0, 0, 0); }
   turn(dx, dy) { this.yaw -= dx * 0.0065; this.pitch = Math.max(0.36, Math.min(1.45, this.pitch + dy * 0.005)); }
   slide(dx, dy) { const k = this.base * this.zoom * 0.0011, s = Math.sin(this.yaw), c = Math.cos(this.yaw); this.pan.x = Math.max(-4, Math.min(4, this.pan.x - (dx * c + dy * s) * k)); this.pan.z = Math.max(-5, Math.min(5, this.pan.z - (dy * c - dx * s) * k)); }
   scale(k) { this.zoom = Math.max(0.42, Math.min(1.5, this.zoom * k)); }
@@ -277,12 +301,7 @@ export class View {
     for (const m of this.beams.list) if (m.visible) { m.life -= dt; m.material.opacity = Math.max(0, m.life / m.full); m.visible = m.life > 0; }
     for (const m of this.rings.list) if (m.visible) { m.life -= dt; const k = 1 - Math.max(0, m.life / m.full); m.scale.setScalar(0.25 + (m.max - 0.25) * k); m.material.opacity = 0.75 * (1 - k); m.visible = m.life > 0; }
     if (!still) { this.spin?.forEach(([r, v]) => { r.rotation.z += v * dt; }); if (this.gem) this.gem.rotation.y += dt * 0.6; }
-    for (const { lane, im, n } of this.arrows ?? []) {
-      im.visible = flow; if (!flow) continue;
-      const shift = still ? 0.5 : this.time * 0.7 % 1, up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), s = new T.Vector3();
-      for (let i = 0; i < n; i++) { const d = i + 0.6 + shift, a = along(lane, d), b = along(lane, d + 0.1); q.setFromAxisAngle(up, Math.atan2(b[0] - a[0], b[1] - a[1])); s.setScalar(1); im.setMatrixAt(i, this.m.compose(new T.Vector3(a[0] - this.mid[0], TOP.road + 0.02, a[1] - this.mid[1]), q, s)); }
-      im.instanceMatrix.needsUpdate = true;
-    }
+    this.drawFlow(flow);
     this.gl.render(this.scene, this.cam);
   }
 }

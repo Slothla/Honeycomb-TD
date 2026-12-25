@@ -1,5 +1,6 @@
 // 自动模式。“跳过”和卡里的自动结算都靠它，也是新手的“自动布置”按钮。
 import { dist, key } from './hex.js';
+import { dodge } from './maps.js';
 import { BOOST } from './effects.js';
 import { canFight } from './people.js';
 
@@ -15,18 +16,20 @@ export function autoPlace(g) {
   for (const role of PLAN) if (list.length < g.slots) { const p = take(role); if (p) list.push(p); }
   while (list.length < g.slots && free.length) list.push(free.shift());
 
-  // 拦截位：越多条路经过、旁边高台越多越好，别太靠裂口也别贴着核心
+  // 拦截位：先看能拦下几排，再看旁边高台多不多，别太靠裂口也别贴着核心，最好绕不开
   const decks = tiles.filter(t => t.kind === 'deck'), roads = tiles.filter(t => t.kind === 'road');
-  const used = new Set(), walls = [];
+  const used = new Set(), walls = [], has = (lane, cell) => lane.findIndex(c => key(c) === key(cell));
   const wallScore = cell => {
-    let v = decks.filter(d => dist(d.cell, cell) <= 2).length * 0.5;
+    let v = 0;
     for (const lane of lanes) {
-      const i = lane.findIndex(c => key(c) === key(cell));
+      const i = has(lane, cell);
       if (i < 0) continue;
-      const covered = walls.some(w => lane.some(c => key(c) === key(w)));
-      v += (covered ? 1.2 : 5) - Math.abs(i / lane.length - 0.58) * 5;
+      v += walls.some(w => has(lane, w) >= 0) ? 3 : 12;
+      v -= Math.abs(i / lane.length - 0.6) * 5;
+      if (dodge(g.field, lane, 0, new Set([...walls, cell].map(key)))) v -= 2;
     }
-    for (const w of walls) v -= dist(w, cell) < 2 ? 3 : 0;
+    v = v / lanes.length + decks.filter(d => dist(d.cell, cell) <= 2).length * 0.3;
+    for (const w of walls) v -= dist(w, cell) < 2 ? 0.6 : 0;
     return v;
   };
   for (const p of list.filter(x => x.cls.place === 'road')) {

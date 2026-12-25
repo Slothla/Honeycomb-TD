@@ -10,6 +10,7 @@ import { readOpen, openNight, closeNight } from './engine.js';
 import { fresh, readSave, equip, autoEquip } from './save.js';
 import { canFight, need } from './people.js';
 import { key, dist } from './hex.js';
+import { flowOf } from './maps.js';
 import { connect } from './bridge.js';
 
 const $ = id => document.getElementById(id);
@@ -63,12 +64,26 @@ function float(name, text, bad) {
 }
 function relight() {
   const g = S.g, p = S.sel && g.who(S.sel);
+  if (!placing()) view.setFlow(null);
   if (!placing() && g.phase !== 'fight') return view.mark();
   const at = p && (g.battle && g.phase === 'fight' ? g.battle.units.find(u => u.id === p.name)?.at : g.spots.get(p.name));
   const hover = S.drag?.cell && g.canPlace(S.drag.name, S.drag.cell) ? S.drag.cell : null, from = hover ?? at;
   const reach = p && from ? [...g.field.tiles.values()].filter(t => t.kind !== 'core' && dist(t.cell, from) <= p.cls.range + (g.boosts.reach && p.cls.role === 'fire' ? 1 : 0) + (g.boosts.wide && ['field', 'mend', 'power'].includes(p.cls.role) ? 1 : 0)).map(t => t.cell) : [];
   const spots = p && placing() && (S.drag || !at) ? [...g.field.tiles.values()].filter(t => g.canPlace(p.name, t.cell)).map(t => t.cell) : [];
   view.mark({ spots, range: reach, hover });
+  if (placing()) reflow(hover);
+}
+// 站位的时候，箭头跟着人变：撞上谁、谁会绕、从哪儿绕
+function reflow(hover) {
+  const g = S.g, walls = new Set();
+  for (const [n, at] of g.spots) if (g.who(n).cls.place === 'road' && n !== S.drag?.name) walls.add(key(at));
+  if (S.drag && g.who(S.drag.name).cls.place === 'road') { const at = hover ?? g.spots.get(S.drag.name); if (at) walls.add(key(at)); }
+  const sly = [...new Set(g.waves.slice(g.wave).flat().map(x => FOES[x.kind]).filter(f => f.dodge).map(f => f.name))], flows = flowOf(g.field, walls);
+  if (!sly.length) flows.forEach(f => { f.way = null; });
+  view.setFlow(flows);
+  const text = flows.some(f => f.way) ? `紫箭头：${sly.join('和')}会从这边绕过去` : '', now = $('hint').textContent;
+  if (!now || now === S.flowHint) hint(text);
+  S.flowHint = text;
 }
 
 // ── 右边那一栏 ──
@@ -82,7 +97,7 @@ function render() {
   if (g.phase !== 'done') c.append(el('button', { textContent: '跳过', title: '剩下的直接算完', onclick: () => finish(true) }));
 
   const p = $('panel'), top = p.querySelector('.scroll')?.scrollTop ?? 0, box = el('div', { class: 'scroll' });
-  const waveRow = (w, i) => el('li', { class: i < g.wave ? 'past' : i === g.wave ? 'next' : '' }, el('em', {}, `第${'一二三四五'[i]}波`), census(w).map(x => el('span', { title: FOES[x.kind].say }, icon(x.kind), `${x.name} ${x.n}`)));
+  const waveRow = (w, i) => el('li', { class: i < g.wave ? 'past' : i === g.wave ? 'next' : '' }, el('em', {}, `第${'一二三四五'[i]}波`), census(w).map(x => el('span', { title: FOES[x.kind].say }, icon(x.kind), `${x.name} ${x.n}${FOES[x.kind].dodge ? '，会绕路' : ''}`)));
   if (placing() || g.phase === 'pick') {
     const later = g.waves.map(waveRow).slice(g.wave + 1);
     box.append(el('h2', {}, '下一波来的'), el('ul', { class: 'coming' }, waveRow(g.waves[g.wave], g.wave)), later.length ? el('details', { open: S.peek ?? innerWidth > 820, ontoggle: e => { S.peek = e.target.open; } }, el('summary', {}, `再往后 ${later.length} 波`), el('ul', { class: 'coming' }, later)) : null);
@@ -111,7 +126,7 @@ function row(p, fighting) {
   const b = el('button', { class: `row${p.body.down || p.away ? ' off' : ''}`, 'aria-pressed': String(S.sel === p.name) }, badge,
     el('span', { class: 'who' }, p.name, el('small', {}, `${ROLES[p.cls.role].name} ${p.cls.name}，${p.level} 级`)),
     fighting ? el('span', { class: 'st', id: `st-${g.people.indexOf(p)}` }, el('span', { class: 'meter' }, el('i')), el('span', { class: 'meter mp' }, el('i'))) : el('span', { class: `st ${st[1]}` }, st[0]));
-  b.onclick = () => { if (S.justDragged) return; S.sel = S.sel === p.name ? null : p.name; if (S.sel && placing() && !on && canFight(p) && !p.body.down) hint(p.cls.place === 'road' ? `${p.name}站路上，点亮起来的格子` : `${p.name}站高台，点亮起来的格子`); render(); };
+  b.onclick = () => { if (S.justDragged) return; S.sel = S.sel === p.name ? null : p.name; if (placing()) hint(''); if (S.sel && placing() && !on && canFight(p) && !p.body.down) hint(p.cls.place === 'road' ? `${p.name}站路上，点亮起来的格子` : `${p.name}站高台，点亮起来的格子`); render(); };
   b.onpointerdown = e => { if (placing() && canFight(p) && !p.body.down && e.button === 0) armDrag(p.name, e, true); };
   return b;
 }

@@ -9,6 +9,8 @@
 - **网页版**：仓库 Settings → Pages → Source 选 Deploy from a branch → Branch 选 `main` 和 `/ (root)` → Save。过一两分钟打开 `https://slothla.github.io/Honeycomb-TD/`。
 - **不联网**：下载 `dist/honeycomb-td.html`，双击就开。直接双击 `index.html` 是打不开的，浏览器不让本地网页这样读脚本。
 
+路有两三格宽，影子散成几排走。影子撞上人就停下来打她，她挡满了，多出来的从旁边挤过去。疾影和隐影会绕路，绕不开才打。站位的时候看箭头：变淡的是这一排被拦住了，紫色的是会绕路的从哪儿绕。
+
 操作：点一个人，再点亮起来的格子，或者直接拖上去。拖空地转视角，滚轮或双指缩放，右键拖是平移。打的时候空格暂停，1、2、3 换倍速。
 
 ## 想改东西看哪里
@@ -18,7 +20,7 @@
 | 兵种的强弱、技能时间、立绘要点 | `src/classes.js` |
 | 影子 | `src/foes.js` |
 | 三选一、特质、装备、指挥席 | `src/effects.js` |
-| 地图 | `src/maps.js`，只写几个折点，路和高台自己长 |
+| 地图 | `src/maps.js`，每排影子写一串折点，路和高台自己长。几排并着走就是宽路，挤进同一格就是窄口 |
 | 每晚来多少 | `src/waves.js` |
 | 一晚比一晚难多少 | `src/battle.js` 里的 `TOUGH` |
 | 升级、掉落、休养 | `src/save.js` |

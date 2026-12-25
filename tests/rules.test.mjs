@@ -6,7 +6,9 @@ import { DEMO, makePerson, canFight } from '../src/people.js';
 import { CLASSES, ROLES } from '../src/classes.js';
 import { FOES } from '../src/foes.js';
 import { BOOSTS, BOOST, GEAR, TRAITS } from '../src/effects.js';
-import { MAPS, buildMap } from '../src/maps.js';
+import { MAPS, buildMap, flowOf } from '../src/maps.js';
+import { Battle } from '../src/battle.js';
+import { rng } from '../src/rng.js';
 import { planNight, WAVES } from '../src/waves.js';
 import { around, key, dist } from '../src/hex.js';
 import { fresh, readSave, equip, autoEquip, settle, roster } from '../src/save.js';
@@ -52,6 +54,42 @@ test('地图：路是连着的，从裂口走到核心，站位够用', () => {
     }
   }
   assert.equal(around([3, 3]).every(c => dist(c, [3, 3]) === 1), true);
+});
+
+// 只放堵路的人和一个打不死的影子，看它怎么走
+function walk(mapId, walls, kind, lane) {
+  const map = buildMap(mapId), b = new Battle({ map, seed: 1, night: 1, lights: 10, lightsMax: 10, effects: [] });
+  walls.forEach((k, i) => { const u = b.enter(makePerson({ 名: `墙${i}`, 兵种: 'shield' }, { lv: 1 }, 1), k.split(',').map(Number)); u.cd = Infinity; u.hp = Infinity; });
+  b.startWave(0, [{ t: 0, kind, lane }]);
+  const path = []; let held = null;
+  for (let i = 0; i < 4000 && !b.over && !held; i++) { b.step(); const f = b.foes[0]; if (!f) continue; f.hp = Infinity; held = f.by?.id ?? null; const k = key(b.tileOf(f)); if (path.at(-1) !== k) path.push(k); }
+  return { path, held };
+}
+test('会绕路的能绕就绕，堵死了才停下来打；别的影子撞上谁打谁', () => {
+  assert.equal(walk('gate1', ['4,1'], 'shade', 0).held, '墙0', '影该停下来打');
+  const s = walk('gate1', ['4,1'], 'swift', 0); assert.equal(s.held, null, '疾影该绕过去'); assert.ok(!s.path.includes('4,1')); assert.equal(s.path.at(-1), key(buildMap('gate1').core));
+  assert.ok(walk('gate1', ['4,1', '4,2'], 'swift', 0).held, '两个人并排堵死，疾影也得停'); assert.ok(walk('gate1', ['1,6'], 'swift', 1).held, '窄口一个人就堵得住');
+  assert.ok(walk('ring', ['1,4', '2,4'], 'veil', 0).path.includes('5,3'), '左边堵死就换右边');
+});
+test('站位时画的绕路，和真走的一模一样', () => {
+  const r = rng('绕路');
+  for (const { id } of MAPS) {
+    const m = buildMap(id), roads = [...m.tiles.values()].filter(t => t.kind === 'road').map(t => key(t.cell));
+    for (let i = 0; i < 25; i++) {
+      const walls = r.shuffle(roads).slice(0, 1 + r.int(3)), lane = r.int(m.lanes.length), f = flowOf(m, new Set(walls))[lane];
+      const real = walk(id, walls, 'swift', lane), plan = (f.whole ?? f.lane).map(key), hit = plan.findIndex(k => walls.includes(k));
+      assert.equal(!!real.held, hit >= 0, `${id} ${walls} 第 ${lane} 排`);
+      const seen = hit >= 0 ? plan.slice(0, hit) : plan; assert.deepEqual(real.path.slice(0, seen.length), seen, `${id} ${walls} 第 ${lane} 排`);
+      const k = way => way.every((c, n) => !n || dist(c, way[n - 1]) === 1); if (f.way) assert.ok(k(f.way), '画出来的那截是连着的');
+    }
+  }
+});
+test('路够宽：每张图都有两排以上并着走的地方，也有窄口', () => {
+  for (const { id, name } of MAPS) {
+    const m = buildMap(id), n = c => m.lanes.filter(l => l.some(x => key(x) === key(c))).length, cells = [...m.tiles.values()].filter(t => t.kind === 'road').map(t => t.cell);
+    assert.ok(cells.some(c => n(c) >= 2), `${name} 没有窄口`); assert.ok(m.lanes.length >= 2, `${name} 只有一排`);
+    assert.deepEqual(m.gates.flat().sort((a, b) => a - b), m.lanes.map((_, i) => i));
+  }
 });
 
 test('每个兵种都能上场、放得出技能，数值没有坏掉', () => {

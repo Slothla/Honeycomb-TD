@@ -1,13 +1,14 @@
 // 战场。一步 0.05 秒，不碰画面，不碰真实时间。同样的开局一定打出同样的结果。
 import { dist, key } from './hex.js';
 import { FOES } from './foes.js';
+import { dodge } from './maps.js';
 import { rng } from './rng.js';
 
 export const TICK = 0.05;
 const levelUp = lv => 1 + 0.06 * (lv - 1);
 // 影子一晚比一晚硬多少
 const slope = (n, early, late) => early * Math.min(n - 1, 19) + late * Math.max(0, n - 20);
-export const TOUGH = { hp: n => 1.14 + slope(n, 0.09, 0.066), atk: n => 1.06 + slope(n, 0.054, 0.042) };
+export const TOUGH = { hp: n => 1.14 + slope(n, 0.088, 0.056), atk: n => 1.06 + slope(n, 0.052, 0.036) };
 
 export class Battle {
   constructor({ map, seed, night, lights, lightsMax, effects }) {
@@ -20,6 +21,7 @@ export class Battle {
     this.power = 1 + 0.075 * (night - 1);
     this.leaks = 0; this.kills = 0;
     this.notes = [];                    // 这一波值得一提的事，写战报用
+    this.gaps = 0;                      // 堵路的人倒了几个。每倒一个，会绕路的影子重新想一次怎么走
   }
 
   say(type, data) { if (!this.quiet) this.events.push({ type, at: this.time, ...data }); }
@@ -82,9 +84,10 @@ export class Battle {
   }
 
   // ── 影子 ──
+  get walls() { return new Set(this.units.filter(u => !u.down && u.cls.place === 'road').map(u => key(u.at))); }
   spawn({ kind, lane }) {
-    const d = FOES[kind], hp = d.hp * TOUGH.hp(this.night);
-    const f = { id: this.nextId++, kind, def: d, lane: this.map.lanes[lane], d: 0, hp, hpMax: hp, atk: d.atk * TOUGH.atk(this.night), armor: d.def + 0.6 * (this.night - 1), res: d.res, cd: d.gap * 0.5, stun: 0, slowTime: 0, slowBy: 0, mute: 0, weak: 0, shred: 0, shredTime: 0, seen: 0, by: null, gone: false, haste: 1, vuln: 1, left: 99, slowed: false };
+    const d = FOES[kind], hp = d.hp * TOUGH.hp(this.night), road = this.map.lanes[lane];
+    const f = { id: this.nextId++, kind, def: d, lane: (d.dodge && dodge(this.map, road, 0, this.walls)) || road, thought: this.gaps, d: 0, hp, hpMax: hp, atk: d.atk * TOUGH.atk(this.night), armor: d.def + 0.6 * (this.night - 1), res: d.res, cd: d.gap * 0.5, stun: 0, slowTime: 0, slowBy: 0, mute: 0, weak: 0, shred: 0, shredTime: 0, seen: 0, by: null, gone: false, haste: 1, vuln: 1, left: 99, slowed: false };
     this.foes.push(f); this.say('spawn', { foe: f.id, kind });
   }
   tileOf(f) { return f.lane[Math.max(0, Math.min(f.lane.length - 1, Math.round(f.d)))]; }
@@ -119,6 +122,7 @@ export class Battle {
     this.each('hurt', u, f, dmg + held, this);
     if (u.hp <= 0 && !u.down) {
       u.down = true; u.hp = 0; u.active = 0; u.shield = 0; u.stats.downs++;
+      if (u.cls.place === 'road') this.gaps++;
       this.release(u);
       this.each('down', u, this);
       for (const me of this.units) for (const fx of me.fx) fx.down?.(u, this, 1, me);
@@ -224,7 +228,8 @@ export class Battle {
     if (s.id === 'deaf') for (const f of list) { f.mute = Math.max(f.mute, u.now.last); f.weak = Math.max(f.weak, u.now.last); u.stats.support += 0.8; }
     if (s.id === 'trap') {
       const busy = new Set(this.traps.map(t => key(t.at)));
-      const spots = [...this.map.tiles.values()].filter(t => t.kind === 'road' && dist(t.cell, u.at) <= u.now.range && !busy.has(key(t.cell)));
+      const walked = new Set([...this.map.lanes, ...this.foes.filter(f => !f.gone).map(f => f.lane)].flat().map(key));      // 没人走的那排不铺
+      const spots = [...this.map.tiles.values()].filter(t => t.kind === 'road' && walked.has(key(t.cell)) && dist(t.cell, u.at) <= u.now.range && !busy.has(key(t.cell)));
       this.rand.shuffle(spots).slice(0, 3).forEach(t => this.traps.push({ at: t.cell, by: u, id: this.nextId++ }));
       this.traps = this.traps.slice(-9);
     }
@@ -263,6 +268,8 @@ export class Battle {
       if (f.stun > 0) continue;
 
       if (f.by && f.by.down) f.by = null;
+      // 走到一格正中间才拐弯，不然画面上会跳一下
+      if (f.def.dodge && !f.by && f.thought !== this.gaps && f.d % 1 < 0.12) { f.thought = this.gaps; f.lane = dodge(this.map, f.lane, Math.floor(f.d), this.walls) ?? f.lane; }
       if (!f.by) {
         const next = f.d + f.def.speed * f.haste * dt;
         const ahead = Math.floor(f.d + 0.55) + 1, stop = ahead - 0.55;
