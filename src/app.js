@@ -33,7 +33,7 @@ function begin(raw) {
   view.setMap(S.g.field); view.home(); view.setLights(S.g.lights);
   $('sheet').hidden = true;
   if (S.o.auto) return finish(true);
-  render(); hint('点一个人，再点亮起来的格子。也可以直接拖上去');
+  render(); hint(view.blind ? '这台设备开不了 3D 画面，点“自动站位”或者直接跳过' : '点一个人，再点亮起来的格子。也可以直接拖上去');
 }
 function homeSave() { try { return JSON.parse(localStorage.getItem(HOME_KEY)) ?? {}; } catch { return {}; } }
 function beginHome() {
@@ -269,10 +269,12 @@ function tickOnce(dt) {
 }
 
 // ── 启动 ──
+// 开不了 3D 的设备：画面全是空动作，名单、自动站位、三选一、跳过照样能用
+const blind = dark => new Proxy({ blind: true, dark, pick: () => ({ name: null, cell: null }), screen: () => null }, { get: (o, k) => (k in o ? o[k] : () => null) });
 function boot() {
   let dark = matchMedia('(prefers-color-scheme: dark)').matches; try { const t = localStorage.getItem(`${HOME_KEY}-tone`); if (t) dark = t === 'dark'; } catch { /* 不让读就跟系统走 */ }
   document.documentElement.dataset.tone = dark ? 'dark' : 'light';
-  try { view = new View($('view'), { dark }); } catch (e) { hint('这台设备开不了 3D 画面，战斗可以直接跳过'); console.error(e); throw e; }
+  try { view = new View($('view'), { dark }); } catch (e) { view = blind(dark); console.error(e); }
   wire();
   S.link = connect({ onOpen: d => { S.home = null; begin(d); } });
   // 不是从卡里开的，就用自带的名单和本地存档
