@@ -6,8 +6,8 @@ import { along } from './maps.js';
 
 export const ROLE_COLOR = { guard: '#3f6f97', fire: '#b9603a', field: '#2f8a83', mend: '#5f9550', power: '#b98a22' };
 const LOOK = {
-  light: { bg: '#dfe6eb', floor: '#d3dce2', road: '#a9b8c3', deck: '#f3f7f9', side: '#b9c6cf', lip: '#90a2af', sky: '#ffffff', ground: '#a9bac6', sun: 2.1, amb: 1.5, foe: '#1a1522', rim: '#6d61ad', arrow: '#4b5a66', sly: '#6d4fd0', ink: '#1c2329' },
-  dark: { bg: '#161b20', floor: '#1b2127', road: '#34404a', deck: '#5d6c78', side: '#434f59', lip: '#2b353d', sky: '#dfe9f2', ground: '#28323b', sun: 1.7, amb: 1.15, foe: '#0b0910', rim: '#9a8ee0', arrow: '#9fb0bd', sly: '#b7a5ff', ink: '#eef3f6' },
+  light: { bg: '#dfe6eb', floor: '#d3dce2', road: '#a9b8c3', deck: '#f3f7f9', side: '#b9c6cf', lip: '#90a2af', sky: '#ffffff', ground: '#a9bac6', sun: 2.1, amb: 1.5, foe: '#1a1522', rim: '#6d61ad', arrow: '#4b5a66', sly: '#6d4fd0', door: '#ffd9a0', ink: '#1c2329' },
+  dark: { bg: '#161b20', floor: '#1b2127', road: '#34404a', deck: '#5d6c78', side: '#434f59', lip: '#2b353d', sky: '#dfe9f2', ground: '#28323b', sun: 1.7, amb: 1.15, foe: '#0b0910', rim: '#9a8ee0', arrow: '#9fb0bd', sly: '#b7a5ff', door: '#ffc98a', ink: '#eef3f6' },
 };
 const AMBER = '#e0a12e', TOP = { road: 0.12, deck: 0.85, rift: 0.06, core: 0.2 };
 const PITCH = 1.08, BEHIND = 6;      // BEHIND：只画被别的东西挡住的那部分，高台后面的人和影子靠它透出来
@@ -88,7 +88,7 @@ export class View {
     for (const kind of ['road', 'deck']) {
       const list = [...field.tiles.values()].filter(t => t.kind === kind);
       const im = new T.InstancedMesh(prism(HEX, TOP[kind] + 0.12), [mat(L[kind]), mat(L.side)], list.length);
-      list.forEach((t, i) => { const [x, z] = this.xz(t.cell); im.setMatrixAt(i, this.m.makeTranslation(x, -0.12, z)); });
+      list.forEach((t, i) => { const [x, z] = this.xz(t.cell); im.setMatrixAt(i, this.m.makeTranslation(x, -0.12, z)); if (kind === 'road') im.setColorAt(i, new T.Color(t.door ? L.door : '#fff')); });
       im.castShadow = im.receiveShadow = true; im.userData.cells = list.map(t => t.cell); this.board.add(im); this.hit.push(im);
     }
     const decks = [...field.tiles.values()].filter(t => t.kind === 'deck'), lip = new T.InstancedMesh(prism(HEX + 0.012, 0.09), mat(L.lip), decks.length);

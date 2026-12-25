@@ -1,7 +1,7 @@
 import { key, line, around, center, dist } from './hex.js';
 
 // 地图只写折点，路和高台自己长出来：
-//   路    影子走过的格子，拦截位站这里
+//   路    影子走过的格子，拦截位站这里。紧挨着核心的那一圈是门口，不能站人
 //   高台  挨着两格以上的路，其他人站这里
 // gates 是裂口。一个裂口出来几排影子，就写几排，每排是一串 [列, 行] 折点：第一个是裂口，最后一个是核心。
 // 几排并着走，路就宽；几排挤进同一格，那里就是窄口。cut 是不要的高台。
@@ -58,6 +58,7 @@ export function buildMap(id) {
   }
   let n = 0; const gates = def.gates.map(rows => rows.map(() => n++));       // 每个裂口有哪几排，写的是 lanes 里的序号
   const map = { id: def.id, name: def.name, note: def.note, w: def.w, h: def.h, lanes, gates, tiles, core: lanes[0][lanes[0].length - 1] };
+  for (const t of tiles.values()) if (t.kind === 'road' && dist(t.cell, map.core) === 1) t.door = true;
   map.links = links(map);
   cache.set(id, map);
   return map;

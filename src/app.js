@@ -195,7 +195,7 @@ function endDrag() {
   if (!d) return false;
   S.drag = null; S.justDragged = true; setTimeout(() => { S.justDragged = false; }, 0);
   if (d.cell && S.g.place(d.name, d.cell)) S.sel = null;
-  else if (d.cell) hint(S.g.who(d.name).cls.place === 'road' ? '她要站在路上' : S.g.spots.size >= S.g.slots && !S.g.spots.has(d.name) ? `最多上 ${S.g.slots} 个人` : '她要站在高台上');
+  else if (d.cell) hint(S.g.field.tiles.get(key(d.cell))?.door ? '核心门口不能站人' : S.g.who(d.name).cls.place === 'road' ? '她要站在路上' : S.g.spots.size >= S.g.slots && !S.g.spots.has(d.name) ? `最多上 ${S.g.slots} 个人` : '她要站在高台上');
   render(); return true;
 }
 function wire() {
@@ -238,7 +238,7 @@ function wire() {
 function tap(x, y) {
   const g = S.g, hit = view.pick(x, y), who = hit.name ?? [...g.spots].find(([, at]) => hit.cell && key(at) === key(hit.cell))?.[0];
   if (placing() && S.sel && hit.cell && !hit.name && S.sel !== who && g.canPlace(S.sel, hit.cell)) { g.place(S.sel, hit.cell); S.sel = null; hint(''); return render(); }
-  if (placing() && S.sel && hit.cell && !who && !g.canPlace(S.sel, hit.cell)) { const p = g.who(S.sel); hint(g.spots.size >= g.slots && !g.spots.has(S.sel) ? `最多上 ${g.slots} 个人，先撤一个` : p.cls.place === 'road' ? '她要站在路上' : '她要站在高台上'); return; }
+  if (placing() && S.sel && hit.cell && !who && !g.canPlace(S.sel, hit.cell)) { const p = g.who(S.sel); hint(g.spots.size >= g.slots && !g.spots.has(S.sel) ? `最多上 ${g.slots} 个人，先撤一个` : g.field.tiles.get(key(hit.cell))?.door ? '核心门口不能站人' : p.cls.place === 'road' ? '她要站在路上' : '她要站在高台上'); return; }
   S.sel = who && S.sel !== who ? who : null; render();
 }
 function tone(dark) { document.documentElement.dataset.tone = dark ? 'dark' : 'light'; if (view) { view.theme(dark); if (S.g) { view.setLights(S.g.lights); relight(); } } try { localStorage.setItem(`${HOME_KEY}-tone`, dark ? 'dark' : 'light'); } catch { /* 不让存就算了 */ } }

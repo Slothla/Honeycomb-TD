@@ -35,7 +35,7 @@ export class Night {
   canPlace(name, cell) {
     const p = this.who(name), tile = this.field.tiles.get(key(cell));
     if (!p || !tile || !canFight(p) || p.body.down || this.phase === 'fight' || this.phase === 'done') return false;
-    if (tile.kind !== p.cls.place) return false;
+    if (tile.kind !== p.cls.place || tile.door) return false;
     return this.spots.has(name) || this.spots.size < this.slots || [...this.spots.values()].some(c => key(c) === key(cell));
   }
   place(name, cell) {

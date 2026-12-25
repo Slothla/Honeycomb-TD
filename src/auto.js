@@ -4,20 +4,25 @@ import { dodge } from './maps.js';
 import { BOOST } from './effects.js';
 import { canFight } from './people.js';
 
-const PLAN = ['guard', 'fire', 'fire', 'mend', 'guard', 'fire', 'field', 'power', 'fire'];
+// 先把架子搭齐：两个拦截、两个火力、一个恢复。剩下的位置谁合适谁上，缺哪一行优先补哪一行
+const FRAME = ['guard', 'fire', 'fire', 'mend', 'guard'], MOST = { guard: 3, fire: 4, mend: 2, field: 2, power: 2 };
 
-export function autoPlace(g) {
+// turns：轮着来。跳过的时候用，上得少的人先上，免得永远是那几个；玩家自己点“自动站位”就挑最强的
+export function autoPlace(g, turns = false) {
   if (!['place', 'pick'].includes(g.phase)) return;
   g.spots.clear();
-  const free = g.people.filter(p => canFight(p) && !p.body.down).sort((a, b) => !!a.resting - !!b.resting || b.level * b.body.hpRate - a.level * a.body.hpRate || (a.name < b.name ? -1 : 1));
-  const lanes = g.field.lanes, tiles = [...g.field.tiles.values()];
-  const take = role => { const i = free.findIndex(p => p.cls.role === role); return i < 0 ? null : free.splice(i, 1)[0]; };
-  const list = [];
-  for (const role of PLAN) if (list.length < g.slots) { const p = take(role); if (p) list.push(p); }
-  while (list.length < g.slots && free.length) list.push(free.shift());
+  const ready = p => p.level * p.body.hpRate - (turns ? 1.2 * p.save.nights : 0);
+  const free = g.people.filter(p => canFight(p) && !p.body.down).sort((a, b) => !!a.resting - !!b.resting || ready(b) - ready(a) || (a.name < b.name ? -1 : 1));
+  const lanes = g.field.lanes, tiles = [...g.field.tiles.values()], list = [], count = role => list.filter(p => p.cls.role === role).length;
+  const take = p => { free.splice(free.indexOf(p), 1); list.push(p); };
+  for (const role of FRAME) if (list.length < g.slots) { const p = free.find(x => x.cls.role === role); if (p) take(p); }
+  while (list.length < g.slots && free.length) {
+    const fit = free.filter(p => !p.resting && count(p.cls.role) < MOST[p.cls.role]), want = p => ready(p) + (count(p.cls.role) ? 0 : 2);
+    take(fit.length ? fit.reduce((a, b) => (want(b) > want(a) ? b : a)) : free[0]);
+  }
 
   // 拦截位：先看能拦下几排，再看旁边高台多不多，别太靠裂口也别贴着核心，最好绕不开
-  const decks = tiles.filter(t => t.kind === 'deck'), roads = tiles.filter(t => t.kind === 'road');
+  const decks = tiles.filter(t => t.kind === 'deck'), roads = tiles.filter(t => t.kind === 'road' && !t.door);
   const used = new Set(), walls = [], has = (lane, cell) => lane.findIndex(c => key(c) === key(cell));
   const wallScore = cell => {
     let v = 0;
@@ -62,9 +67,9 @@ export function autoPick(g) {
 // 一口气打完。中途接手也行：玩家打到一半点跳过，就从那一刻接着算。
 export function autoRun(g, { keepPlaces = false } = {}) {
   if (g.battle) g.battle.quiet = true;
-  if (g.phase === 'place' && !(keepPlaces && g.spots.size)) autoPlace(g);
+  if (g.phase === 'place' && !(keepPlaces && g.spots.size)) autoPlace(g, true);
   for (let guard = 0; g.phase !== 'done' && guard < 400000; guard++) {
-    if (g.phase === 'pick') { autoPick(g); if (g.spots.size < g.slots) autoPlace(g); }
+    if (g.phase === 'pick') { autoPick(g); if (g.spots.size < g.slots) autoPlace(g, true); }
     if (g.phase !== 'fight') { if (!g.spots.size) { g.won = false; g.phase = 'done'; break; } g.startWave(); g.battle.quiet = true; }
     g.step();
   }

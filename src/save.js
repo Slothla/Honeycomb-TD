@@ -54,7 +54,7 @@ export function settle(save, g, day) {
     if (p.seat) continue;                       // 坐指挥席的不上场，不记养成
     const s = (save.people[p.name] ??= { ...blank(), lv: p.level });
     const fought = p.body.fought;
-    s.exp += base * (fought ? 1 : p.resting || p.away ? 0.1 : 0.3);
+    s.exp += base * (fought ? 1 : p.resting || p.away ? 0.1 : 0.5);        // 没上场的也跟着长一半，换人用不吃亏
     const from = s.lv;
     while (s.lv < MAX_LEVEL && s.exp >= need(s.lv)) { s.exp -= need(s.lv); s.lv++; }
     s.exp = Math.round(s.exp);
