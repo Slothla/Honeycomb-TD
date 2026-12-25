@@ -1,0 +1,14 @@
+{
+  "name": "honeycomb-td",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "蜂巢布防：3D 六边形塔防，单机能玩，也能嵌进酒馆角色卡",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "balance": "node tools/balance.mjs",
+    "classes": "node tools/classes.mjs",
+    "docs": "node tools/docs.mjs",
+    "build": "node tools/build.mjs"
+  }
+}

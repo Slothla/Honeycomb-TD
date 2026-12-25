@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>假装是一张卡</title>
+<style>body{margin:0;font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100vh}iframe{width:100%;height:100%;border:0}aside{padding:16px;overflow:auto;border-left:1px solid #b4c1ca}textarea{width:100%;height:210px;font:13px/1.5 ui-monospace,Consolas,monospace;box-sizing:border-box}pre{white-space:pre-wrap;font-size:13px}button{font:inherit;padding:6px 14px;margin:6px 6px 6px 0}</style></head>
+<body><div id="box"></div>
+<aside><h2>假装是一张卡</h2><p>左边是嵌进来的游戏。这页模拟卡怎么递数据、怎么收战报。真正的卡照这页的脚本写就行。</p>
+<label for="open">递过去的开局数据</label><textarea id="open"></textarea>
+<button id="go">递给游戏</button><button id="skip">不开游戏，直接跳过</button><p id="state" aria-live="polite"></p><pre id="out"></pre></aside>
+<script src="../dist/auto.js"></script>
+<script>
+const CHANNEL='honeycomb-td/1', GAME=new URLSearchParams(location.search).get('game')||'../index.html', $=id=>document.getElementById(id);
+let save=null, day=1, done=new Set(), frame, key, sent;
+const sample=()=>({版本:1,局号:`d${day}-1`,种子:918273,天:day,能量:2,指挥:'Privett',名单:[{名:'Thorne',战位:'拦截',兵种:'盾卫'},{名:'Soba',战位:'火力',兵种:'连射'},{名:'Latch',战位:'拦截'},{名:'Tamsin',战位:'恢复'},{名:'朝仓',战位:'火力'},{名:'Ohm',战位:'充能'},{名:'Greta',战位:'火力'},{名:'鹭沼',战位:'牵制'},{名:'Rivet',战位:'火力'},{名:'Privett',座:'command'}],存档:save});
+const fill=()=>{$('open').value=JSON.stringify({...sample(),存档:save?'（上一局交回来的，自动带上）':null},null,1)};
+const read=()=>({...JSON.parse($('open').value),存档:save});
+function take(r){ // 同一局只收一次
+  if(done.has(r.局号)){$('state').textContent='这一局已经收过了，不重复算';return}
+  done.add(r.局号);save=r.存档;day++;const {存档,...show}=r;$('out').textContent=JSON.stringify(show,null,1);$('state').textContent=r.一句话;fill();
+}
+function open(){
+  key=Math.random().toString(36).slice(2);sent=read();frame?.remove();frame=document.createElement('iframe');frame.src=`${GAME}#k=${key}`;frame.allow='fullscreen';$('box').style.height='100%';$('box').append(frame);$('state').textContent='等游戏打开……';
+}
+addEventListener('message',e=>{const m=e.data;if(e.source!==frame?.contentWindow||m?.channel!==CHANNEL||m.key!==key)return;
+  const reply=(type,data)=>frame.contentWindow.postMessage({channel:CHANNEL,key,type,data},new URL(frame.src).origin);
+  if(m.type==='ready'){reply('open',sent);$('state').textContent='名单递过去了'}
+  if(m.type==='save')save=m.data.存档;
+  if(m.type==='done'){take(m.data);reply('ok',{局号:m.data.局号})}
+  if(m.type==='close'){frame.remove();frame=null}});
+$('go').onclick=open;$('skip').onclick=()=>take(HoneycombAuto.auto({...read(),模式:'自动'}));fill();
+</script></body></html>
